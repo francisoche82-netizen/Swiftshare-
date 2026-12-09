@@ -3,39 +3,101 @@ name: Build SwiftShare APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Extract SwiftShare project
+      - name: Locate and extract SwiftShare ZIP
+        shell: bash
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -iname '*.zip' | head -n 1)
-          mkdir project
-          unzip -q "$ZIP_FILE" -d project
+          set -e
 
-      - name: Build APK
+          ZIP_FILE=$(find "$GITHUB_WORKSPACE" \
+            -maxdepth 2 -type f -iname "*.zip" | head -n 1)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: SwiftShare ZIP was not found."
+            exit 1
+          fi
+
+          echo "Found project archive: $ZIP_FILE"
+
+          mkdir -p "$GITHUB_WORKSPACE/project"
+
+          unzip -q "$ZIP_FILE" -d "$GITHUB_WORKSPACE/project"
+
+          GRADLE_FILE=$(find "$GITHUB_WORKSPACE/project" \
+            -name settings.gradle.kts -type f | head -n 1)
+
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "ERROR: settings.gradle.kts was not found."
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$GRADLE_FILE")
+
+          if [ ! -f "$PROJECT_DIR/gradlew" ]; then
+            echo "ERROR: Gradle wrapper is missing."
+            exit 1
+          fi
+
+          if [ ! -d "$PROJECT_DIR/app" ]; then
+            echo "ERROR: Android app folder is missing."
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "SwiftShare project extracted successfully."
+
+      - name: Configure Android SDK
         run: |
-          cd project
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME"
+
+          if [ ! -d "$ANDROID_HOME" ]; then
+            echo "ERROR: Android SDK not found on runner."
+            exit 1
+          fi
+
+      - name: Build SwiftShare Debug APK
+        run: |
+          cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew :app:assembleDebug
+          ./gradlew --no-daemon :app:assembleDebug
 
-      - name: Upload APK
+      - name: Verify APK
+        run: |
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK was not generated."
+            exit 1
+          fi
+
+          ls -lh "$APK"
+
+      - name: Upload SwiftShare APK
         uses: actions/upload-artifact@v4
         with:
           name: SwiftShare-APK
-          path: project/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
