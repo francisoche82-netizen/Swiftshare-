@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
+    name: Build SwiftShare APK
     runs-on: ubuntu-latest
 
     steps:
@@ -29,55 +29,47 @@ jobs:
         run: |
           set -e
 
-          ZIP_FILE=$(find "$GITHUB_WORKSPACE" \
-            -maxdepth 2 -type f -iname "*.zip" | head -n 1)
+          ZIP_FILE=$(find . -maxdepth 2 -type f -iname "*.zip" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: SwiftShare ZIP was not found."
+            echo "ERROR: SwiftShare ZIP not found"
             exit 1
           fi
 
-          echo "Found project archive: $ZIP_FILE"
-
-          mkdir -p "$GITHUB_WORKSPACE/project"
-
-          unzip -q "$ZIP_FILE" -d "$GITHUB_WORKSPACE/project"
+          mkdir -p project
+          unzip -q "$ZIP_FILE" -d project
 
           GRADLE_FILE=$(find "$GITHUB_WORKSPACE/project" \
             -name settings.gradle.kts -type f | head -n 1)
 
           if [ -z "$GRADLE_FILE" ]; then
-            echo "ERROR: settings.gradle.kts was not found."
+            echo "ERROR: Gradle settings file not found"
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$GRADLE_FILE")
 
           if [ ! -f "$PROJECT_DIR/gradlew" ]; then
-            echo "ERROR: Gradle wrapper is missing."
-            exit 1
-          fi
-
-          if [ ! -d "$PROJECT_DIR/app" ]; then
-            echo "ERROR: Android app folder is missing."
+            echo "ERROR: Gradle wrapper not found"
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "SwiftShare project extracted successfully."
-
-      - name: Configure Android SDK
+      - name: Generate temporary debug signing key
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME"
+          keytool -genkeypair \
+            -v \
+            -keystore "$PROJECT_DIR/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
 
-          if [ ! -d "$ANDROID_HOME" ]; then
-            echo "ERROR: Android SDK not found on runner."
-            exit 1
-          fi
-
-      - name: Build SwiftShare Debug APK
+      - name: Build SwiftShare APK
         run: |
           cd "$PROJECT_DIR"
           chmod +x gradlew
@@ -88,13 +80,13 @@ jobs:
           APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
 
           if [ ! -f "$APK" ]; then
-            echo "ERROR: APK was not generated."
+            echo "APK was not generated"
             exit 1
           fi
 
           ls -lh "$APK"
 
-      - name: Upload SwiftShare APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: SwiftShare-APK
